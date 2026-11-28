@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Salon</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#171b2b;color:#f3eee4;font-family:Arial,Helvetica,sans-serif}
+.box{background:#232842;border:1px solid #343b5e;border-radius:16px;padding:20px;margin:0 0 16px}
+h2{margin:0 0 12px;font-size:18px;color:#f4a640}
+button,input{font-size:18px;padding:10px 16px;border-radius:24px;border:1px solid #343b5e;background:transparent;color:#f3eee4}
+button.go{background:#f4a640;color:#1b1b1b;border-color:#f4a640;font-weight:bold}
+input{width:70%}
+ul{list-style:none;margin:0 0 10px;padding:0}li{padding:6px 0;border-bottom:1px solid #343b5e;overflow:hidden}
+li button{float:right;padding:2px 12px}
+#tv{padding:3%;overflow:hidden}
+#left{float:left;width:46%}#right{float:right;width:50%}
+#clock{font-size:120px;font-weight:200;margin:0;line-height:1}
+#date{font-size:26px;color:#9aa3c0;margin:6px 0 20px}
+#time{font-size:56px;margin:0}
+.tile{display:block;float:left;width:48%;margin:0 2% 14px 0;background:#232842;border:1px solid #343b5e;border-radius:16px;padding:22px;color:#f3eee4;text-decoration:none;font-size:26px}
+#banner{position:fixed;left:3%;right:3%;bottom:3%;padding:20px;border-radius:16px;background:#f4a640;color:#1b1b1b;font-size:34px;font-weight:bold}
+#remote{padding:16px;max-width:520px;margin:0 auto}
+#status{color:#9aa3c0;margin:0 0 14px}
+.rt{display:inline-block;margin:0 8px 8px 0}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div id="setup" class="hide" style="padding:5%">
+ <div class="box"><h2>Code secret</h2>
+ <p>Choisis le même code sur la télé et sur le téléphone (10 caractères minimum, lettres et chiffres).</p>
+ <input id="code" placeholder="ex : tulipe4829xk"> <button class="go" id="ok">OK</button></div>
+</div>
+
+<div id="tv" class="hide">
+ <div id="left">
+  <p id="clock">--:--</p><p id="date"></p>
+  <div class="box" id="timerbox"><h2>Minuteur</h2><p id="time">05:00</p></div>
+  <div class="box"><h2>À ne pas oublier</h2><ul id="list"></ul></div>
+ </div>
+ <div id="right" id="tiles"></div>
+ <div id="banner" class="hide"></div>
+</div>
+
+<div id="remote" class="hide">
+ <h1 style="font-weight:200">Télécommande</h1><p id="status">Recherche de la télé…</p>
+ <div class="box"><h2>Ouvrir</h2><div id="rtiles"></div></div>
+ <div class="box"><h2>Minuteur <span id="rtime"></span></h2>
+  <button class="rt" data-m="5">5 min</button><button class="rt" data-m="10">10 min</button><button class="rt" data-m="15">15 min</button>
+  <button class="rt go" data-a="toggle">Lancer / pause</button><button class="rt" data-a="reset">Zéro</button></div>
+ <div class="box"><h2>À ne pas oublier</h2><ul id="rlist"></ul><input id="item" placeholder="Ajouter…"> <button class="go" id="add">OK</button></div>
+ <div class="box"><h2>Message sur la télé</h2><input id="msg" placeholder="À table !"> <button class="go" id="send">Envoyer</button></div>
+ <button id="reset2">Changer de code</button>
+</div>
+
+<script>
+var SITES=[["YouTube","https://www.youtube.com/tv"],["Arte","https://www.arte.tv/fr/"],["TF1+","https://www.tf1.fr"],["Twitch","https://www.twitch.tv"],["Spotify","https://open.spotify.com"],["Wikipedia","https://fr.wikipedia.org"]];
+function $(i){return document.getElementById(i)}
+function show(id){var a=["setup","tv","remote"];for(var i=0;i<3;i++){$(a[i]).className=a[i]===id?"":"hide"}}
+var code="";try{code=localStorage.getItem("salon-code")||""}catch(e){}
+var isRemote=location.hash==="#r";
+function post(t,o){try{var x=new XMLHttpRequest();x.open("POST","https://ntfy.sh/"+t,true);x.send(JSON.stringify(o))}catch(e){}}
+function listen(t,cb){try{var es=new EventSource("https://ntfy.sh/"+t+"/sse");es.onmessage=function(e){try{var m=JSON.parse(e.data);if(m.event==="message"){cb(JSON.parse(m.message))}}catch(x){}}}catch(e){}}
+function pad(n){return(n<10?"0":"")+n}
+function fmt(l){return pad(Math.floor(l/60))+":"+pad(l%60)}
+$("ok").onclick=function(){var v=$("code").value.replace(/[^a-zA-Z0-9]/g,"").toLowerCase();if(v.length<10){alert("10 caractères minimum, lettres et chiffres.");return}
+ try{localStorage.setItem("salon-code",v)}catch(e){}location.reload()};
+if(code.length<10){show("setup")}else if(isRemote){remote()}else{tv()}
+
+function tv(){
+ show("tv");var T="salon"+code,left=300,iv=null,items=[];
+ try{items=JSON.parse(localStorage.getItem("salon-items")||"[]")}catch(e){}
+ var tiles="";for(var i=0;i<SITES.length;i++){tiles+='<a class="tile" href="'+SITES[i][1]+'">'+SITES[i][0]+'</a>'}
+ document.getElementById("right").innerHTML=tiles;
+ function tick(){var d=new Date();$("clock").textContent=pad(d.getHours())+":"+pad(d.getMinutes());$("date").textContent=d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})}tick();setInterval(tick,1000);
+ function push(){post(T+"s",{left:left,running:!!iv,items:items})}
+ function draw(){var ul=$("list");ul.innerHTML="";for(var i=0;i<items.length;i++){var li=document.createElement("li");li.appendChild(document.createTextNode(items[i]));ul.appendChild(li)}if(!items.length){var l=document.createElement("li");l.appendChild(document.createTextNode("Rien pour l\u2019instant."));ul.appendChild(l)}}
+ function save(){try{localStorage.setItem("salon-items",JSON.stringify(items))}catch(e){}draw();push()}
+ var bt;function banner(m){var b=$("banner");b.textContent=m;b.className="";clearTimeout(bt);bt=setTimeout(function(){b.className="hide"},15000)}
+ function stop(){clearInterval(iv);iv=null}
+ function toggle(){if(iv){stop();push();return}if(left<=0)return;iv=setInterval(function(){left--;$("time").textContent=fmt(left);if(left<=0){stop();banner("Minuteur termin\u00e9 !")}},1000);push()}
+ $("time").textContent=fmt(left);draw();
+ listen(T+"c",function(c){
+  if(c.a==="timer"){stop();left=Math.max(0,Math.min(180,+c.m||0))*60;$("time").textContent=fmt(left);push()}
+  else if(c.a==="toggle"){toggle()}
+  else if(c.a==="reset"){stop();left=300;$("time").textContent=fmt(left);push()}
+  else if(c.a==="add"&&typeof c.t==="string"&&c.t.replace(/\s/g,"")){items.push(c.t.slice(0,80));save()}
+  else if(c.a==="done"&&items[c.i]!==undefined){items.splice(c.i,1);save()}
+  else if(c.a==="msg"&&typeof c.t==="string"){banner(c.t.slice(0,120))}
+  else if(c.a==="open"&&SITES[c.i]){location.href=SITES[c.i][1]}
+  else if(c.a==="hello"){push()}});
+ setInterval(push,20000);push()}
+
+function remote(){
+ show("remote");var T="salon"+code,seen=0;
+ var h="";for(var i=0;i<SITES.length;i++){h+='<button class="rt" data-i="'+i+'">'+SITES[i][0]+'</button>'}
+ $("rtiles").innerHTML=h;
+ var b=$("rtiles").getElementsByTagName("button");for(var j=0;j<b.length;j++){(function(x){x.onclick=function(){post(T+"c",{a:"open",i:+x.getAttribute("data-i")})}})(b[j])}
+ var m=document.querySelectorAll("[data-m]");for(var k=0;k<m.length;k++){(function(x){x.onclick=function(){post(T+"c",{a:"timer",m:+x.getAttribute("data-m")})}})(m[k])}
+ var a=document.querySelectorAll("[data-a]");for(var n=0;n<a.length;n++){(function(x){x.onclick=function(){post(T+"c",{a:x.getAttribute("data-a")})}})(a[n])}
+ $("add").onclick=function(){var v=$("item").value;if(v.replace(/\s/g,"")){post(T+"c",{a:"add",t:v});$("item").value=""}};
+ $("send").onclick=function(){var v=$("msg").value;if(v.replace(/\s/g,"")){post(T+"c",{a:"msg",t:v});$("msg").value=""}};
+ $("reset2").onclick=function(){try{localStorage.removeItem("salon-code")}catch(e){}location.reload()};
+ listen(T+"s",function(d){seen=new Date().getTime();$("rtime").textContent=fmt(+d.left||0)+(d.running?" \u25b6":"");
+  var ul=$("rlist");ul.innerHTML="";var it=d.items instanceof Array?d.items:[];
+  for(var i=0;i<it.length;i++){(function(i){var li=document.createElement("li");li.appendChild(document.createTextNode(String(it[i])));var bt=document.createElement("button");bt.textContent="Fait";bt.onclick=function(){post(T+"c",{a:"done",i:i})};li.appendChild(bt);ul.appendChild(li)})(i)}});
+ setInterval(function(){var ok=new Date().getTime()-seen<45000;$("status").textContent=ok?"T\u00e9l\u00e9 connect\u00e9e":"T\u00e9l\u00e9 introuvable : ouvre la page sur la t\u00e9l\u00e9"},2000);
+ post(T+"c",{a:"hello"});setTimeout(function(){post(T+"c",{a:"hello"})},4000)}
+</script>
+</body>
+</html>
